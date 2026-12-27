@@ -22,3 +22,14 @@ Use a terminal at least 50 columns by 15 rows. Mouse support uses SGR reporting.
 The ordered playlist of up to 128 local paths and preferences are stored in ~/.taf-player/playlist.json or TAF_PLAYER_HOME. Open the same directories to restore matching items. Streams are excluded from saved preferences. Position is estimated from decoded frames. Pause and seek restart decoding. Seeking depends on decoder support.
 
 Set TEST_AUDIO=1 and SDL_AUDIODRIVER=dummy to run the native audio rehearsal with a disposable nonmusical test signal. No external audio is downloaded by the tests.
+
+
+## TAF 1.6 client support
+
+Use `npm start -- --detect` at an interactive terminal to negotiate capabilities once.
+Startup stays passive by default. Choose `--ansi` instead for keyboard-only CP437
+or add `--keyboard-only` to disable pointer input. Add `--client-report` for a
+redacted JSON report on stderr after exit. Use a literal `--` before filenames
+matching options. Audio, file access and network permissions remain independent.
+The vendored runtime source is pinned in `vendor/TAF-REVISION`. Embedded hosts
+own their connection and should supply the scoped TAF app view directly.

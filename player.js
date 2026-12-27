@@ -65,7 +65,7 @@ export class Deck{
 }
 export async function player(ui){
   const {deck:d,read,save,background,check}=ui.services
-  const ptr=read?null:ui.openPointer?.()
+  const ptr=read||ui.capabilities?.pointer===false?null:ui.openPointer?.()
   let i=0,queued=false,help=false,rev=0,layout='',stay=false
   const buttons=['Play','Pause','Prev','Next','Stop','Queue','List','View','Help','Back']
   try{
@@ -85,7 +85,7 @@ export async function player(ui){
         row(0,'TAF / PLAYER   Controls')
         const lines=['Enter play    Space pause / resume    S stop','N / P next or previous    Left / Right seek 5s',
           '+ / - volume    R repeat off / all / one','A add or remove selected track in playlist',
-          'L switch library / playlist    V visualizer','Click a selected row to play or click the seek bar.',
+          'L switch library / playlist    V visualizer',ptr?'Click a selected row to play or click the seek bar.':'Use arrows to select a track and Enter to play.',
           'Playlist order follows the order tracks were added.',
           'With an empty playlist the full library plays.',
           background?'B or Back keeps playback going. Q stops and exits.':'Q or Back stops playback and exits.',
@@ -119,7 +119,7 @@ export async function player(ui){
       const shape=[w,h,top,help,queued].join()
       if(shape!==layout){layout=shape;rev++}
       if(ptr)ptr.flush(rev);else ui.flush()
-      const ms=d.current?120:500
+      const ms=d.current?Math.max(120,Math.ceil(1000/Math.max(2,ui.capabilities?.maxFPS ?? 10))):500
       const event=read?await read(ms):ptr?await ptr.read(ms):await ui.key(ms)
       if(!event)continue
       const k=event.key||event
