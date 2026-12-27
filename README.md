@@ -31,6 +31,11 @@ Reduced motion gives the analyzer's rows to the track list.
 
 The ordered playlist of up to 128 local paths and preferences are stored in ~/.taf-player/playlist.json or TAF_PLAYER_HOME. Open the same directories to restore matching items. Streams are excluded from saved preferences. Position is estimated from decoded frames. Pause and seek restart decoding. Seeking depends on decoder support.
 
+Opening part of your library keeps the other saved paths in their slots.
+Only the files you opened are playable. Open their folders again to edit
+the remaining entries. A track listed both directly and through a folder
+appears once.
+
 Set TEST_AUDIO=1 and SDL_AUDIODRIVER=dummy to run the native audio rehearsal with a disposable nonmusical test signal. No external audio is downloaded by the tests.
 
 

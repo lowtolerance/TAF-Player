@@ -1,5 +1,5 @@
 import {spawn} from 'node:child_process'
-import {extname,resolve,basename} from 'node:path'
+import {extname,resolve,basename,isAbsolute} from 'node:path'
 import {readdirSync,statSync,readFileSync} from 'node:fs'
 import {wav} from './tracker-song.js'
 import {supported} from './player.js'
@@ -19,7 +19,33 @@ export function library(args){
       if(supported.test(path)&&statSync(path).isFile())tracks.push({id:path,title:basename(path)})
     }
   }
-  return tracks
+  // Passing a directory alongside one of its files must not produce two
+  // independent queue toggles for the same persistent track ID.
+  return [...new Map(tracks.map(t=>[t.id,t])).values()]
+}
+
+// Only the local host knows saved paths. Keep omitted files out of the
+// playable deck while reserving their slots for the next complete scan.
+export function localPlaylist(tracks,saved){
+  const available=new Set(tracks.filter(t=>!t.live).map(t=>t.id))
+  const order=new Set()
+  if(Array.isArray(saved))for(const id of saved){
+    if(typeof id==='string'&&isAbsolute(id)&&supported.test(id))order.add(id)
+    if(order.size===128)break
+  }
+  const queue=[...order].filter(id=>available.has(id))
+  const limit=128-(order.size-queue.length)
+  return {queue,limit,merge(ids){
+    const current=[...new Set(ids.filter(id=>available.has(id)))].slice(0,limit)
+    const out=[]
+    let i=0
+    for(const id of order){
+      if(!available.has(id))out.push(id)
+      else if(current.includes(id))out.push(current[i++])
+      // An absent ID from this scan's *available* tracks was removed by A.
+    }
+    return out.concat(current.slice(i))
+  }}
 }
 
 // Sample a 1024-frame window of decoded stereo s16le audio.

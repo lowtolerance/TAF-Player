@@ -6,6 +6,7 @@ const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
 const fold=text=>String(text).normalize('NFC').toLowerCase()
 export const supported=/\.(mp3|ogg|oga|flac|wav|mod|xm|s3m|it|tracker\.json)$/i
 export class Deck{
+  queueLimit=128
   constructor(tracks,open,prefs={}){
     this.tracks=tracks
     this.open=open
@@ -77,7 +78,7 @@ export class Deck{
     if(!t)return
     const i=this.queue.indexOf(t)
     if(i>=0)this.queue.splice(i,1)
-    else if(this.queue.length<128)this.queue.push(t)
+    else if(this.queue.length<this.queueLimit&&!this.queue.some(item=>item.id===t.id))this.queue.push(t)
   }
   move(t,step){
     const i=this.queue.indexOf(t),next=i+step
@@ -234,7 +235,8 @@ export async function player(ui){
       if(c==='s')d.stop()
       if(c==='n'||c==='p')d.skip(c==='n'?1:-1)
       if(c==='a'&&item){
-        if(d.queue.length>=128&&!d.queue.includes(item))notice='Playlist full. Remove a track with A.'
+        if(d.queue.length>=(d.queueLimit??128)&&!d.queue.includes(item))notice=d.queueLimit<128?
+          'Playlist full. Open omitted folders to edit.':'Playlist full. Remove a track with A.'
         else{d.enqueue(item);previousSource=null}
       }
       if(c==='l'){queued=!queued;query='';i=0}

@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
 import {Deck,player} from './player.js'
-import {native,library,analyze} from './native.js'
+import {native,library,analyze,localPlaylist} from './native.js'
 import {wav,fresh} from './tracker-song.js'
 import {MemoryTransport} from './vendor/src/transport/memory.js'
 import {runApp} from './vendor/src/runtime/index.js'
@@ -252,4 +252,37 @@ test('SGR drag travels through a TAF session and restores click reporting on exi
     assert.ok(output.includes('\x1b[?1002h'))
     assert.ok(output.includes('\x1b[?1002l'))
   }finally{session.close()}
+})
+
+test('overlapping paths share a queue entry; omitted tracks survive visible reorder and removal',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'taf-player-list-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const [a,b,c,d]=['a','b','c','d'].map(name=>join(dir,name+'.wav'))
+  for(const path of [a,b,c,d])writeFileSync(path,'')
+  const full=library([dir,a,b])
+  assert.deepEqual(full.map(t=>t.id),[a,b,c,d])
+  const partial=library([a,c,d])
+  const playlist=localPlaylist(partial,[a,b,c,d,b,'https://example.invalid/test.mp3'])
+  assert.equal(playlist.limit,127)
+  assert.deepEqual(playlist.queue,[a,c,d])
+  assert.deepEqual(playlist.merge(playlist.queue),[a,b,c,d])
+  const deck=new Deck(partial,null,{queue:playlist.queue})
+  deck.enqueue(partial[2])
+  deck.move(partial[1],-1)
+  const reopened=new Deck(full,null,{queue:playlist.merge(deck.preferences().queue)})
+  assert.deepEqual(reopened.preferences().queue,[c,b,a])
+  assert.deepEqual(playlist.merge([]),[b])
+})
+
+test('a full playlist of omitted local tracks reserves its slots',async()=>{
+  const saved=Array.from({length:128},(_,i)=>join(tmpdir(),i+'.wav'))
+  const items=[{id:join(tmpdir(),'other.wav'),title:'Other'}]
+  const playlist=localPlaylist(items,saved)
+  const deck=new Deck(items,null)
+  deck.queueLimit=playlist.limit
+  await operate(deck,['a','q'],{inspect(screen,cmd){
+    if(cmd==='q')assert.match(screen.ch.join(''),/Playlist full/)
+  }})
+  assert.equal(deck.queue.length,0)
+  assert.deepEqual(playlist.merge(deck.preferences().queue),saved)
 })
