@@ -19,6 +19,16 @@ Pass local files or directories. With no arguments the working directory is scan
 
 Use a terminal at least 50 columns by 15 rows. Mouse support uses SGR reporting. Enter plays, Space pauses or resumes, S stops, N and P skip, Left and Right seek five seconds, +/- adjusts volume and V toggles the analyzer. A adds or removes the selection from the playlist, L switches views and R cycles repeat. Click the progress bar to seek. Q closes playback and exits.
 
+Press **/** to filter the current list by title. Enter applies the filter,
+then Enter plays the selected result. Esc cancels typing or clears an applied
+filter. Searching leaves playback order alone. **G** jumps to the playing
+track. In the playlist, **[** and **]** move the selection up or down one
+place after you clear any filter. **?** opens the controls.
+
+On a drag-capable terminal, drag the seek bar to preview a time and release
+to seek once. Esc cancels the drag. Live streams cannot be scrubbed.
+Reduced motion gives the analyzer's rows to the track list.
+
 The ordered playlist of up to 128 local paths and preferences are stored in ~/.taf-player/playlist.json or TAF_PLAYER_HOME. Open the same directories to restore matching items. Streams are excluded from saved preferences. Position is estimated from decoded frames. Pause and seek restart decoding. Seeking depends on decoder support.
 
 Set TEST_AUDIO=1 and SDL_AUDIODRIVER=dummy to run the native audio rehearsal with a disposable nonmusical test signal. No external audio is downloaded by the tests.

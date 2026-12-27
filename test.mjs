@@ -112,3 +112,144 @@ test('scope renders signed levels as CP437 half blocks inside the plot',async()=
     await task
   }finally{session.close()}
 })
+
+async function operate(deck,commands,{inspect=()=>{},services={},caps={}}={}){
+  const screen=new Screen(50,15)
+  let i=0
+  await player({screen,cols:50,rows:15,flush(){},capabilities:{pointer:false,encoding:'cp437',...caps},
+    services:{deck,...services,read(){
+      const input=commands[i++]
+      assert.ok(input,'unexpected read '+i)
+      inspect(screen,input,i)
+      if(typeof input==='object')return input
+      return input.length===1?{name:'char',ch:input}:{name:input}
+    }}})
+  assert.equal(i,commands.length)
+}
+test('title filter uses associated text, edits one grapheme and keeps commands literal',async()=>{
+  const items=[{id:1,title:'Other'},{id:2,title:'Québec demo'},{id:3,title:'Queue'}]
+  const played=[]
+  const deck=new Deck(items,t=>{played.push(t.id);return {stop(){}}})
+  await operate(deck,['/','q',{name:'text',text:'ue\u0301x\u0308'},'backspace','enter','enter','escape','a','q'],{
+    inspect(screen,cmd,i){
+      const text=screen.ch.join('')
+      if(i===4)assert.match(text,/No title matches/)
+      if(i===6){assert.match(text,/LIBRARY 1/);assert.match(text,/Québec demo/)}
+    }})
+  assert.deepEqual(played,[2])
+  assert.deepEqual(deck.queue,[items[1]])
+})
+
+test('search cancel, playlist reorder and G preserve selection and auto advance order',async()=>{
+  const played=[]
+  let saved
+  const deck=new Deck(tracks,t=>{played.push(t.id);return {stop(){}}},{queue:['a','b','c']})
+  await operate(deck,['l','down','/','c','escape','[','enter','n','g','a','q'],{
+    services:{save:p=>saved=p}})
+  assert.deepEqual(played,['b','a'])
+  assert.deepEqual(saved.queue,['b','c'])
+  assert.deepEqual(new Deck(tracks,null,saved).queue,[tracks[1],tracks[2]])
+})
+
+test('filtered queue cannot accidentally reorder unseen items and refreshes on removal',async()=>{
+  const deck=new Deck(tracks,null,{queue:['a','b','c']})
+  await operate(deck,['l','/','b','enter',']','a','q'],{
+    inspect(screen,cmd,i){
+      if(i===6)assert.match(screen.ch.join(''),/Clear search/)
+      if(i===7)assert.match(screen.ch.join(''),/No title matches/)
+    }})
+  assert.deepEqual(deck.preferences().queue,['a','c'])
+})
+
+test('stored settings are limited to known titles and safe levels',()=>{
+  const items=Array.from({length:150},(_,id)=>({id,title:String(id)}))
+  const deck=new Deck(items,null,{queue:[-1,0,0,...items.map(t=>t.id)],repeat:'bad',volume:1000,view:'strange'})
+  assert.deepEqual(deck.queue,items.slice(0,128))
+  assert.equal(deck.volume,100)
+  assert.equal(deck.repeat,'off')
+  assert.equal(deck.view,'spectrum')
+  assert.deepEqual(new Deck(items,null,{queue:'bad'}).queue,[])
+  assert.equal(new Deck(items,null,null).volume,60)
+})
+
+test('declined host playback releases a late handle and revoked access blocks writes',async()=>{
+  let stopped=0,saved=0,revoked=false
+  const deck=new Deck(tracks,(track,cb)=>{
+    cb({error:true})
+    return {stop(){stopped++}}
+  })
+  deck.play(tracks[0])
+  assert.equal(deck.output,null)
+  assert.equal(stopped,1)
+  await assert.rejects(operate(deck,['enter'],{
+    services:{save(){saved++},check(){if(revoked)throw Error('revoked')}},
+    inspect(){revoked=true}}),/revoked/)
+  assert.equal(stopped,1)
+  assert.equal(saved,0)
+})
+
+test('legacy click seeks once, blocked pointer grants ignore custom reports',async()=>{
+  const seeks=[]
+  const deck=new Deck(tracks,(_,cb)=>{
+    cb({status:'Playing',length:49})
+    return {stop(){},seek:t=>seeks.push(t)}
+  })
+  const press={kind:'pointer',action:'press',button:0,row:7,col:21}
+  await operate(deck,['enter',press,'q'])
+  assert.deepEqual(seeks,[])
+  await operate(deck,['enter',press,'q'],{caps:{pointer:true,drag:false}})
+  assert.deepEqual(seeks,[21])
+})
+
+test('scrubbing previews locally, commits once and cancels on track change, resize or Esc',async()=>{
+  const seeks=[],screen=new Screen(50,15)
+  const deck=new Deck(tracks,(track,cb)=>{
+    cb({status:'Playing',length:49})
+    return {stop(){},seek:t=>seeks.push([track.id,t])}
+  })
+  deck.play(tracks[0])
+  let n=0,revision,closed=false
+  const ptr={flush(r){revision=r},close(){closed=true},read(){
+    const mouse=(action,col)=>({kind:'pointer',action,col,row:7,revision,button:0})
+    switch(++n){
+      case 1:case 4:case 7:case 9:return mouse('press',0)
+      case 2:return mouse('move',28)
+      case 3:
+        assert.match(screen.ch.join(''),/0:28 \/ 0:49 +SEEK/)
+        assert.deepEqual(seeks,[])
+        return mouse('release',30)
+      case 5:return {key:{name:'escape'}}
+      case 6:return mouse('release',29)
+      case 8:deck.skip(1);return mouse('release',18)
+      case 10:screen.resize(60,15);return mouse('release',8)
+      case 11:return {key:{name:'char',ch:'q'}}
+      default:assert.fail('unexpected input')
+    }
+  }}
+  await player({screen,get cols(){return screen.cols},rows:15,capabilities:{pointer:true,drag:true},
+    services:{deck},openPointer(options){assert.ok(options.drag);return ptr}})
+  assert.equal(n,11)
+  assert.deepEqual(seeks,[['a',30]])
+  assert.ok(closed)
+})
+
+test('SGR drag travels through a TAF session and restores click reporting on exit',async()=>{
+  const wire=new MemoryTransport({cols:50,rows:15,caps:makeCaps('modern',{mouse:'sgr'}),capacity:100})
+  const session=new TerminalSession(wire)
+  const seeks=[]
+  const deck=new Deck(tracks,(_,cb)=>{
+    cb({status:'Playing',length:49})
+    return {stop(){},seek:t=>seeks.push(t)}
+  })
+  deck.play(tracks[0])
+  try{
+    const task=runApp(session,player,{deck})
+    await new Promise(resolve=>setImmediate(resolve))
+    wire.send(Buffer.from('\x1b[<0;1;8M\x1b[<32;25;8M\x1b[<0;30;8mq'))
+    await task
+    assert.deepEqual(seeks,[29])
+    const output=Buffer.concat(wire.take()).toString('latin1')
+    assert.ok(output.includes('\x1b[?1002h'))
+    assert.ok(output.includes('\x1b[?1002l'))
+  }finally{session.close()}
+})
