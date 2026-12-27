@@ -1,4 +1,6 @@
-import {truncate} from './vendor/src/term/width.js'
+import {draw} from './vendor/src/ui/draw.js'
+import {Waveform} from './vendor/src/ui/visualizations.js'
+import {clip,measure} from './vendor/src/term/measure.js'
 const clamp=(n,max)=>Math.max(0,Math.min(max,n))
 const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
 export const supported=/\.(mp3|ogg|oga|flac|wav|mod|xm|s3m|it|tracker\.json)$/i
@@ -25,7 +27,7 @@ export class Deck{
   play(track){
     if(!track)return
     this.stop()
-    if(!this.open){this.status='Playback requires browser audio';return}
+    if(!this.open){this.status='Playback unavailable';return}
     this.current=track
     this.status='Loading'
     const gen=this.generation
@@ -72,12 +74,15 @@ export async function player(ui){
     for(;;){
       check?.()
       const {screen:b,cols:w,rows:h}=ui
+      const caps=ui.capabilities
+      const still=!!(ui.reducedMotion||caps?.reducedMotion||caps?.plain)
+      const profile={encoding:caps?.encoding??'utf8',width:'grapheme'}
       const list=queued?d.queue:d.tracks
       const narrow=w<50||h<15
       const size=Math.max(3,Math.min(10,Math.floor(h/3))),height=Math.max(1,h-size-8)
       i=clamp(i,list.length-1)
       const top=Math.max(0,i-height+1),item=list[i],step=Math.floor(w/10)
-      const put=(x,y,str,fg=7,bg=0)=>b.put(x,y,truncate(String(str).replace(/[\x00-\x1f\x7f-\x9f]/g,' '),w-x),{fg,bg})
+      const put=(x,y,str,fg=7,bg=0)=>b.put(x,y,clip(measure(String(str).replace(/[\x00-\x1f\x7f-\x9f]/g,' '),profile),Math.max(0,w-x)),{fg,bg})
       const row=(y,str,fg=0,bg=11)=>{b.fill(0,y,w,1,' ',{bg});put(1,y,str,fg,bg)}
       b.clear();b.hideCursor()
       if(narrow)put(0,0,'Resize to 50x15 or Q to exit')
@@ -85,7 +90,7 @@ export async function player(ui){
         row(0,'TAF / PLAYER   Controls')
         const lines=['Enter play    Space pause / resume    S stop','N / P next or previous    Left / Right seek 5s',
           '+ / - volume    R repeat off / all / one','A add or remove selected track in playlist',
-          'L switch library / playlist    V visualizer',ptr?'Click a selected row to play or click the seek bar.':'Use arrows to select a track and Enter to play.',
+          still?'L switch library / playlist    Reduced motion':'L switch library / playlist    V visualizer',ptr?'Click a selected row to play or click the seek bar.':'Use arrows to select a track and Enter to play.',
           'Playlist order follows the order tracks were added.',
           'With an empty playlist the full library plays.',
           background?'B or Back keeps playback going. Q stops and exits.':'Q or Back stops playback and exits.',
@@ -94,19 +99,20 @@ export async function player(ui){
       }else{
         row(0,'TAF / PLAYER     '+d.status+'    Vol '+d.volume+'%   Repeat '+d.repeat)
         row(1,d.current?.title||'Select a track and press Enter',15,4)
-        for(let x=0;x<w-2;x++){
-          const samples=d.view==='scope'?d.wave:d.bars
-          const value=samples[Math.floor(x*samples.length/(w-2))]??0
-          if(d.view==='scope'){
-            if(samples.length)put(1+x,2+Math.round((1-value)*(size-1)),'*',11)
-          }else if(x%2===0){
-            for(let j=0;j<Math.round(value*size);j++)put(1+x,size+1-j,'█',j>size*.75?12:j>size*.5?14:10)
+        if(!still&&d.view==='scope'){
+          // Backends report unipolar levels. The shared waveform accepts signed PCM.
+          draw(b,Waveform({x:1,y:2,w:w-2,h:size,bg:0,fg:11,
+            samples:d.wave.map(level=>2*level-1)}))
+        }else if(!still){
+          for(let x=0;x<w-2;x+=2){
+            const value=d.bars[Math.floor(x*d.bars.length/(w-2))]??0
+            for(let j=0;j<Math.round(value*size);j++)b.set(1+x,size+1-j,'█',j>size*.75?12:j>size*.5?14:10,0)
           }
         }
         const pos=d.length?Math.round((w-1)*d.time/d.length):0
         row(size+2,'',7,8)
         b.fill(0,size+2,clamp(pos,w-1)+1,1,' ',{bg:11})
-        put(1,size+3,clock(d.time)+' / '+(d.current?.live?'LIVE':d.length?clock(d.length):'--:--')+'     '+d.view+'    '+(queued?'PLAYLIST':'LIBRARY')+' '+list.length,11)
+        put(1,size+3,clock(d.time)+' / '+(d.current?.live?'LIVE':d.length?clock(d.length):'--:--')+'     '+(still?'STILL':d.view)+'    '+(queued?'PLAYLIST':'LIBRARY')+' '+list.length,11)
         if(!list.length)put(1,size+5,queued?'Empty playlist. L library, A add.':'No supported audio files.',14)
         list.slice(top,top+height).forEach((t,j)=>{
           const sel=j+top===i,n=d.queue.indexOf(t)
@@ -114,15 +120,17 @@ export async function player(ui){
         })
         row(h-3,'A queue  L list  R repeat  +/- vol  ? help',11,0)
         row(h-2,background?'B background   Q stop and exit':'Q stop and exit   Left / Right seek',7,1)
-        buttons.forEach((v,j)=>put(j*step,h-1,v.slice(0,step).padEnd(step),0,j%2?7:11))
+        buttons.forEach((v,j)=>put(j*step,h-1,(still&&v==='View'?'':v).slice(0,step).padEnd(step),0,j%2?7:11))
       }
-      const shape=[w,h,top,help,queued].join()
+      const shape=[w,h,top,help,queued,still].join()
       if(shape!==layout){layout=shape;rev++}
       if(ptr)ptr.flush(rev);else ui.flush()
-      const ms=d.current?Math.max(120,Math.ceil(1000/Math.max(2,ui.capabilities?.maxFPS ?? 10))):500
+      const ms=d.current?Math.max(still?1000:120,Math.ceil(1000/Math.max(1,ui.capabilities?.maxFPS ?? 10))):500
       const event=read?await read(ms):ptr?await ptr.read(ms):await ui.key(ms)
       if(!event)continue
+      check?.()
       const k=event.key||event
+      if(k.action&&(ui.cols!==w||ui.rows!==h||k.revision!=null&&k.revision!==rev))continue
       let c=k.ch?.toLowerCase()||k.name
       if(help){if(['escape','?','q'].includes(c)||k.action==='press')help=false;continue}
       if(narrow&&c!=='q')continue
@@ -143,7 +151,7 @@ export async function player(ui){
       if(c==='n'||c==='p')d.skip(c==='n'?1:-1)
       if(c==='a')d.enqueue(item)
       if(c==='l'){queued=!queued;i=0}
-      if(c==='v')d.view=d.view==='scope'?'spectrum':'scope'
+      if(!still&&c==='v')d.view=d.view==='scope'?'spectrum':'scope'
       if(c==='r')d.repeat=({off:'all',all:'one',one:'off'})[d.repeat]
       if(c==='+'||c==='='||c==='-')d.setVolume(d.volume+(c==='-'?-5:5))
       if(c==='left'||c==='right')d.seek(d.time+(c==='left'?-5:5))

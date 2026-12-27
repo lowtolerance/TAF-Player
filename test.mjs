@@ -68,3 +68,47 @@ test('native decode and dummy audio device',{skip:!process.env.TEST_AUDIO,timeou
   })
   assert.ok(events.some(e=>e.status==='Playing'&&e.time>0))
 })
+
+import {Screen} from './vendor/src/term/screen.js'
+test('reduced motion preserves playback, title fallback and display preferences',async()=>{
+  const screen=new Screen(80,25)
+  const deck=new Deck([{id:'t',title:'界 title'}],()=>({stop(){}}))
+  deck.play(deck.tracks[0])
+  deck.bars=[1]
+  let count=0
+  await player({screen,cols:80,rows:25,flush(){},
+    capabilities:{encoding:'cp437',reducedMotion:true,maxFPS:1},
+    services:{deck,read(ms){
+      const text=screen.ch.join('')
+      assert.match(text,/STILL/)
+      assert.ok(text.includes('? title'))
+      assert.doesNotMatch(text,/█|View/)
+      assert.equal(ms,1000)
+      assert.ok(deck.current)
+      return {name:'char',ch:count++?'q':'v'}
+    }}})
+  assert.equal(deck.view,'spectrum')
+  assert.equal(deck.current,null)
+})
+
+test('scope renders signed levels as CP437 half blocks inside the plot',async()=>{
+  const wire=new MemoryTransport({caps:makeCaps('ansi'),capacity:512})
+  const session=new TerminalSession(wire)
+  const deck=new Deck(tracks,(t,update)=>{
+    update({wave:[0,.5,1]})
+    return {stop(){}}
+  },{view:'scope'})
+  deck.play(tracks[0])
+  try{
+    const task=runApp(session,player,{deck})
+    await new Promise(resolve=>setImmediate(resolve))
+    const bytes=Buffer.concat(wire.take())
+    assert.ok(bytes.includes(220)&&bytes.includes(223))
+    const {ch,cols}=session.screen
+    assert.ok(ch.slice(cols,cols*2).join('').includes(tracks[0].title))
+    assert.deepEqual(ch.map((g,i)=>'▀▄'.includes(g)?Math.floor(i/cols):-1)
+      .filter((r,i,a)=>r!==-1&&a.indexOf(r)===i).sort((a,b)=>a-b),[2,6,9])
+    wire.send(Buffer.from('q'))
+    await task
+  }finally{session.close()}
+})

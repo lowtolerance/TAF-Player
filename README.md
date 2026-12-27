@@ -33,3 +33,12 @@ redacted JSON report on stderr after exit. Use a literal `--` before filenames
 matching options. Audio, file access and network permissions remain independent.
 The vendored runtime source is pinned in `vendor/TAF-REVISION`. Embedded hosts
 own their connection and should supply the scoped TAF app view directly.
+
+Pass `--bytes-per-second=2400` for adaptive drawing based on an estimated
+link speed. File transfers keep their own limits. Use `--reduced-motion`
+to set the caller's motion preference. Both work with passive `--ansi`
+and with opt-in `--detect`.
+
+The scope uses TAF's Waveform with half blocks on both CP437 and UTF-8.
+Reduced motion keeps playback and the seek bar active and hides the
+visualizer without changing its saved mode.
