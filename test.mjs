@@ -68,3 +68,25 @@ test('native decode and dummy audio device',{skip:!process.env.TEST_AUDIO,timeou
   })
   assert.ok(events.some(e=>e.status==='Playing'&&e.time>0))
 })
+
+import {Screen} from './vendor/src/term/screen.js'
+test('reduced motion preserves playback, title fallback and display preferences',async()=>{
+  const screen=new Screen(80,25)
+  const deck=new Deck([{id:'t',title:'界 title'}],()=>({stop(){}}))
+  deck.play(deck.tracks[0])
+  deck.bars=[1]
+  let count=0
+  await player({screen,cols:80,rows:25,flush(){},
+    capabilities:{encoding:'cp437',reducedMotion:true,maxFPS:1},
+    services:{deck,read(ms){
+      const text=screen.ch.join('')
+      assert.match(text,/STILL/)
+      assert.ok(text.includes('? title'))
+      assert.doesNotMatch(text,/█|View/)
+      assert.equal(ms,1000)
+      assert.ok(deck.current)
+      return {name:'char',ch:count++?'q':'v'}
+    }}})
+  assert.equal(deck.view,'spectrum')
+  assert.equal(deck.current,null)
+})
