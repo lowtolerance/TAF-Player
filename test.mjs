@@ -90,3 +90,25 @@ test('reduced motion preserves playback, title fallback and display preferences'
   assert.equal(deck.view,'spectrum')
   assert.equal(deck.current,null)
 })
+
+test('scope renders signed levels as CP437 half blocks inside the plot',async()=>{
+  const wire=new MemoryTransport({caps:makeCaps('ansi'),capacity:512})
+  const session=new TerminalSession(wire)
+  const deck=new Deck(tracks,(t,update)=>{
+    update({wave:[0,.5,1]})
+    return {stop(){}}
+  },{view:'scope'})
+  deck.play(tracks[0])
+  try{
+    const task=runApp(session,player,{deck})
+    await new Promise(resolve=>setImmediate(resolve))
+    const bytes=Buffer.concat(wire.take())
+    assert.ok(bytes.includes(220)&&bytes.includes(223))
+    const {ch,cols}=session.screen
+    assert.ok(ch.slice(cols,cols*2).join('').includes(tracks[0].title))
+    assert.deepEqual(ch.map((g,i)=>'▀▄'.includes(g)?Math.floor(i/cols):-1)
+      .filter((r,i,a)=>r!==-1&&a.indexOf(r)===i).sort((a,b)=>a-b),[2,6,9])
+    wire.send(Buffer.from('q'))
+    await task
+  }finally{session.close()}
+})

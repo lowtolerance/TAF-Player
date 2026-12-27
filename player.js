@@ -1,3 +1,5 @@
+import {draw} from './vendor/src/ui/draw.js'
+import {Waveform} from './vendor/src/ui/visualizations.js'
 import {clip,measure} from './vendor/src/term/measure.js'
 const clamp=(n,max)=>Math.max(0,Math.min(max,n))
 const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
@@ -97,13 +99,14 @@ export async function player(ui){
       }else{
         row(0,'TAF / PLAYER     '+d.status+'    Vol '+d.volume+'%   Repeat '+d.repeat)
         row(1,d.current?.title||'Select a track and press Enter',15,4)
-        if(!still)for(let x=0;x<w-2;x++){
-          const samples=d.view==='scope'?d.wave:d.bars
-          const value=samples[Math.floor(x*samples.length/(w-2))]??0
-          if(d.view==='scope'){
-            if(samples.length)put(1+x,2+Math.round((1-value)*(size-1)),'*',11)
-          }else if(x%2===0){
-            for(let j=0;j<Math.round(value*size);j++)put(1+x,size+1-j,'█',j>size*.75?12:j>size*.5?14:10)
+        if(!still&&d.view==='scope'){
+          // Backends report unipolar levels. The shared waveform accepts signed PCM.
+          draw(b,Waveform({x:1,y:2,w:w-2,h:size,bg:0,fg:11,
+            samples:d.wave.map(level=>2*level-1)}))
+        }else if(!still){
+          for(let x=0;x<w-2;x+=2){
+            const value=d.bars[Math.floor(x*d.bars.length/(w-2))]??0
+            for(let j=0;j<Math.round(value*size);j++)b.set(1+x,size+1-j,'█',j>size*.75?12:j>size*.5?14:10,0)
           }
         }
         const pos=d.length?Math.round((w-1)*d.time/d.length):0
