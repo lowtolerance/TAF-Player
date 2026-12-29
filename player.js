@@ -1,3 +1,4 @@
+import {styleBars} from './chrome.js'
 import {draw} from './vendor/src/ui/draw.js'
 import {Waveform} from './vendor/src/ui/visualizations.js'
 import {clip,measure} from './vendor/src/term/measure.js'
@@ -185,6 +186,7 @@ export async function player(ui){
         }
       }
       const generation=d.generation
+      styleBars(ui, [0,h-1])
       if(ptr)ptr.flush(rev);else ui.flush()
       const ms=d.current?Math.max(still?1000:120,Math.ceil(1000/Math.max(1,ui.capabilities?.maxFPS ?? 10))):500
       const event=read?await read(ms):ptr?await ptr.read(ms):await ui.key(ms)
