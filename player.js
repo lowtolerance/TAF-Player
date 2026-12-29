@@ -116,10 +116,10 @@ export async function player(ui){
       verify()
       const {screen:b,cols:w,rows:h}=ui
       const caps=ui.capabilities
-      const still=!!(ui.reducedMotion||caps?.reducedMotion||caps?.plain)
+      const still=!!(ui.reducedMotion||caps?.reducedMotion||caps?.plain||h<15||['slow','blocked'].includes(caps?.linkQuality))
       const profile={encoding:caps?.encoding??'utf8',width:'grapheme'}
       const source=queued?d.queue:d.tracks,list=filtered(source)
-      const narrow=w<50||h<15
+      const narrow=w<40||h<12
       const size=still||!d.current?0:Math.max(3,Math.min(10,Math.floor(h/3))),height=Math.max(1,h-size-7)
       i=clamp(i,list.length-1)
       const top=Math.max(0,i-height+1),item=list[i],step=Math.floor(w/10)
@@ -128,7 +128,7 @@ export async function player(ui){
       const put=(x,y,str,fg=7,bg=0)=>b.put(x,y,clip(measure(String(str).replace(/[\x00-\x1f\x7f-\x9f]/g,' '),profile),Math.max(0,w-x)),{fg,bg})
       const row=(y,str,fg=0,bg=11)=>{b.fill(0,y,w,1,' ',{bg});put(1,y,str,fg,bg)}
       b.clear();b.hideCursor()
-      if(narrow)put(0,0,'Resize to 50x15 or Q to exit')
+      if(narrow)put(0,0,'Q exit / 40x12')
       else if(help){
         row(0,'TAF / PLAYER   Controls')
         const lines=['Enter play    Space pause / resume    S stop','N / P next or previous    Left / Right seek 5s',
@@ -142,7 +142,16 @@ export async function player(ui){
           'With an empty playlist the full library plays.',
           background?'B or Back keeps playback. Q stops and exits.':'Q or Back stops playback and exits.',
           'Esc or ? closes help']
-        lines.forEach((s,j)=>put(1,j+2,s,15))
+        const helpLines=w<50||h<15?[
+          'Enter play  Space pause  S stop',
+          'N/P track  Left/Right seek  +/- vol',
+          'A queue  L list  R repeat  / search',
+          'G playing  [ ] move  Esc clear',
+          still?'Static display':'V visualizer',
+          background?'B keep playing  Q stop and exit':'Q stop and exit',
+          'Esc or ? closes help'
+        ]:lines
+        helpLines.forEach((s,j)=>put(1,j+2,s,15))
       }else{
         row(0,'TAF / PLAYER     '+d.status+'    Vol '+d.volume+'%   Repeat '+d.repeat)
         row(1,d.current?.title||'Select a track and press Enter',15,4)
