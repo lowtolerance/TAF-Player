@@ -53,6 +53,16 @@ function useSize(kind, field) {
   }).size;
 }
 
+// A bitmap may be mounted independently in multiple callers. Keep its
+// quantization history beside that component, never on the shared RGB frame.
+export function bitmapTarget() {
+  const {instance,prior,geometry} = current ?? {};
+  return {
+    color:geometry?.encoding==='cp437' ? 16 : geometry?.color,
+    history:instance && (instance.bitmap=prior?.bitmap ?? {}),
+  };
+}
+
 export function useContainerSize() { return useSize('useContainerSize','size'); }
 export function useViewportSize() { return useSize('useViewportSize','viewport'); }
 
@@ -170,6 +180,8 @@ function sync(result) {
   return result;
 }
 
+function hasHooks(instance) { return instance.hooks.length > 0; }
+
 function finish(errors) {
   if (errors.length === 1) throw errors[0];
   if (errors.length) throw new AggregateError(errors, 'Multiple component effects failed');
@@ -188,6 +200,9 @@ export function componentRuntime(wake, restore, debug) {
     const old = instances;
     root = frame?.node;
     instances = frame?.instances ?? [];
+    // Identity and inspection still advance for hook-free components.
+    // There is nothing to retain or retire when both frames lack hooks.
+    if (!instances.some(hasHooks) && !old.some(hasHooks)) return;
     const retained = new Set();
     for (const instance of instances) {
       for (const hook of instance.hooks) {
